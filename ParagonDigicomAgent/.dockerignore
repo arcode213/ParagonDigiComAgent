@@ -1,0 +1,15 @@
+# Keep the image small and never bake secrets/local state into it
+.git
+.gitignore
+__pycache__/
+*.py[oc]
+.venv/
+.env
+.env.*
+outreach.db
+*.db-journal
+*.xlsx
+*.xls
+*.csv
+.claude/
+run.bat
