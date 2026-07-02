@@ -1,0 +1,44 @@
+# ─────────────────────────────────────────────────────────────
+# Sensitive info — NEVER commit
+# ─────────────────────────────────────────────────────────────
+# Secrets / credentials (SMTP password, admin password, SECRET_KEY)
+.env
+.env.*
+!.env.example
+*.env
+secrets.*
+credentials.*
+*.pem
+*.key
+
+# Local database — contains recipients (emails/contacts), settings & logs
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Imported recipient data files (may contain personal data)
+*.xlsx
+*.xls
+*.csv
+
+# ─────────────────────────────────────────────────────────────
+# Python / virtual environment
+# ─────────────────────────────────────────────────────────────
+.venv/
+venv/
+env/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.pytest_cache/
+
+# ─────────────────────────────────────────────────────────────
+# Editor / OS cruft
+# ─────────────────────────────────────────────────────────────
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log

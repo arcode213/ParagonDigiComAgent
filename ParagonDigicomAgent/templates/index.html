@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ParagonDigicom · Email Sending Agent</title>
+<style>
+  :root{
+    --bg:#0f0e1a; --panel:#191630; --panel2:#221d40; --line:#332a55;
+    --txt:#ece9f6; --muted:#a396c4; --accent:#6c4bd6; --accent2:#34c3a0;
+    --warn:#f0a93b; --err:#ef5b5b; --ok:#3ecf8e;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--txt);font-size:14px}
+  header{background:linear-gradient(90deg,#2a1c4a,#0f0e1a);padding:14px 22px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px}
+  header h1{font-size:18px;margin:0;font-weight:600}
+  header .tag{color:var(--accent2);font-size:12px;font-style:italic}
+  .wrap{display:grid;grid-template-columns:340px 1fr;gap:0;height:calc(100vh - 53px)}
+  .side{background:var(--panel);border-right:1px solid var(--line);overflow:auto;padding:16px}
+  .main{overflow:auto;padding:16px 20px}
+  h2{font-size:13px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);margin:18px 0 8px}
+  h2:first-child{margin-top:0}
+  label{display:block;font-size:12px;color:var(--muted);margin:8px 0 3px}
+  input,select,textarea{width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:7px 9px;font-size:13px;font-family:inherit}
+  input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
+  .row{display:flex;gap:8px}
+  .row>*{flex:1}
+  button{cursor:pointer;border:none;border-radius:6px;padding:8px 13px;font-size:13px;font-weight:600;color:#fff;background:var(--accent)}
+  button.ghost{background:var(--panel2);border:1px solid var(--line);color:var(--txt)}
+  button.green{background:var(--accent2)}
+  button.warn{background:var(--warn);color:#1a1407}
+  button.red{background:var(--err)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .cards{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px}
+  .card .n{font-size:24px;font-weight:700}
+  .card .l{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
+  .pill{display:inline-block;padding:2px 9px;border-radius:20px;font-size:11px;font-weight:700}
+  .s-idle{background:#33415c;color:#cdd9ef} .s-running{background:#143b2b;color:var(--ok)}
+  .s-paused{background:#3a3014;color:var(--warn)} .s-stopping{background:#3a1717;color:var(--err)}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:16px}
+  .panel h3{margin:0 0 10px;font-size:14px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);white-space:nowrap}
+  th{position:sticky;top:0;background:var(--panel2);color:var(--muted);font-size:11px;text-transform:uppercase;z-index:1}
+  td.edit{cursor:text;border-bottom:1px dashed var(--line)}
+  tr.sel{background:#241a44}
+  .st{font-size:11px;font-weight:700;padding:2px 8px;border-radius:12px}
+  .st.pending{background:#33415c;color:#cdd9ef}.st.sent{background:#143b2b;color:var(--ok)}
+  .st.failed{background:#3a1717;color:var(--err)}.st.skipped{background:#2a2a2a;color:#999}
+  .tablewrap{max-height:44vh;overflow:auto;border:1px solid var(--line);border-radius:8px}
+  .preview{background:#fff;color:#202124;border-radius:8px;padding:18px;font-size:14px;line-height:1.5;max-height:46vh;overflow:auto}
+  .preview .subj{font-weight:700;font-size:15px;border-bottom:1px solid #e3e3e3;padding-bottom:8px;margin-bottom:12px}
+  .log{background:#0a0913;border:1px solid var(--line);border-radius:8px;padding:10px;height:160px;overflow:auto;font-family:Consolas,monospace;font-size:12px}
+  .log .li{padding:1px 0;color:#b3a6d4}.log .error{color:var(--err)}.log .warn{color:var(--warn)}.log .info{color:#8fd0b3}
+  .muted{color:var(--muted)} .small{font-size:12px}
+  .flag{color:var(--warn);font-size:12px;margin-top:6px}
+  .toast{position:fixed;bottom:18px;right:18px;background:var(--panel2);border:1px solid var(--line);border-left:4px solid var(--accent2);padding:12px 16px;border-radius:8px;max-width:380px;box-shadow:0 8px 30px rgba(0,0,0,.4);opacity:0;transform:translateY(10px);transition:.25s}
+  .toast.show{opacity:1;transform:none}.toast.err{border-left-color:var(--err)}
+  .tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+  .tabs button{background:var(--panel2);color:var(--muted);font-weight:600}
+  .tabs button.active{background:var(--accent);color:#fff}
+  a{color:var(--accent)}
+  textarea{resize:vertical;min-height:80px}
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:50}
+  .modalbox{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px;width:580px;max-width:94vw;max-height:90vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+  .modalbox h3{margin:0 0 12px}
+  .iconbtn{padding:3px 8px}
+  /* drop zone */
+  .drop{border:2px dashed var(--line);border-radius:10px;padding:26px 18px;text-align:center;color:var(--muted);transition:.15s;cursor:pointer;background:var(--panel2)}
+  .drop.hover{border-color:var(--accent);background:#26204a;color:var(--txt)}
+  .drop .big{font-size:15px;color:var(--txt);font-weight:600;margin-bottom:4px}
+  /* group chips */
+  .grouplist{display:flex;flex-direction:column;gap:6px}
+  .grow{display:flex;align-items:center;gap:8px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+  .grow.active{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+  .grow .gname{font-weight:600;flex:1;cursor:pointer;overflow:hidden;text-overflow:ellipsis}
+  .grow .gcount{font-size:11px;color:var(--muted)}
+  .badge{display:inline-block;background:#2a2350;color:#c7b9ee;border-radius:10px;padding:1px 8px;font-size:11px}
+</style>
+</head>
+<body>
+<header>
+  <h1>ParagonDigicom <span class="muted">Email Sending Agent</span></h1>
+  <span class="tag">Digital solutions that scale your business</span>
+  <span style="margin-left:auto" class="pill s-idle" id="statusPill">idle</span>
+  <a href="/logout" style="color:var(--muted);font-size:12px;text-decoration:none;border:1px solid var(--line);padding:4px 10px;border-radius:6px">Sign out</a>
+</header>
+
+<div class="wrap">
+  <!-- ============ SIDEBAR : SETTINGS ============ -->
+  <aside class="side">
+    <h2>Outlook account</h2>
+    <div class="small muted" style="margin:-4px 0 6px">Sends via <code>smtp.office365.com</code>. Use an Outlook <b>app password</b> (Microsoft account → Security → App passwords).</div>
+    <label>Outlook email <span class="muted" id="lk_user"></span></label>
+    <input id="smtp_user" placeholder="you@outlook.com">
+    <label>App password <span class="muted" id="lk_pass"></span></label>
+    <input id="smtp_pass" type="password" placeholder="••••••••">
+    <div class="row">
+      <div><label>SMTP host</label><input id="smtp_host" placeholder="smtp.office365.com"></div>
+      <div><label>Port</label><input id="smtp_port" type="number" placeholder="587"></div>
+    </div>
+    <label>Reply-To <span class="muted">(optional)</span></label>
+    <input id="reply_to" placeholder="you@outlook.com">
+
+    <h2>Your details (fills the email)</h2>
+    <label>Your Name <span class="muted">[Your Name]</span></label>
+    <input id="sender_name" placeholder="e.g. Ayman Khan">
+    <label>Your Title <span class="muted">[Title]</span></label>
+    <input id="title" placeholder="e.g. Business Development">
+    <div class="row">
+      <div><label>Company <span class="muted">[Company]</span></label><input id="company" placeholder="ParagonDigicom"></div>
+      <div><label>Greeting fallback</label><input id="greeting_fallback" placeholder="Sir/Madam"></div>
+    </div>
+
+    <h2>Sending</h2>
+    <div class="small muted" style="margin:-4px 0 6px">Write the proposal in the <b>Compose</b> tab — the agent formats it and adds a greeting.</div>
+    <div class="row">
+      <div><label>Gap between sends (sec)</label><input id="gap_seconds" type="number" min="5"></div>
+      <div><label>Daily cap</label><input id="daily_cap" type="number" min="1"></div>
+    </div>
+
+    <div class="btnrow">
+      <button class="green" id="saveBtn">Save settings</button>
+    </div>
+    <div id="readyFlags"></div>
+
+    <h2>Test</h2>
+    <label>Send a test email to <span class="muted">(a real inbox)</span></label>
+    <input id="testTo" placeholder="e.g. your@gmail.com">
+    <div class="btnrow"><button class="ghost" id="testBtn">Send test email</button></div>
+  </aside>
+
+  <!-- ============ MAIN ============ -->
+  <main class="main">
+    <div class="cards">
+      <div class="card"><div class="n" id="c_total">0</div><div class="l">Recipients</div></div>
+      <div class="card"><div class="n" id="c_included">0</div><div class="l">Included</div></div>
+      <div class="card"><div class="n" style="color:var(--ok)" id="c_sent">0</div><div class="l">Sent</div></div>
+      <div class="card"><div class="n" style="color:var(--err)" id="c_failed">0</div><div class="l">Failed</div></div>
+      <div class="card"><div class="n" id="c_pending">0</div><div class="l">Pending</div></div>
+    </div>
+
+    <div class="panel">
+      <h3>Campaign controls</h3>
+      <div class="row" style="align-items:flex-end;max-width:520px">
+        <div style="flex:2">
+          <label>Send to</label>
+          <select id="target_group"><option value="">All recipients</option></select>
+        </div>
+        <div class="small muted" style="flex:1;padding-bottom:8px">Sending <span id="todayCount">0</span> today · current: <span id="currentEmail">—</span></div>
+      </div>
+      <div class="btnrow">
+        <button class="green" id="startBtn">▶ Start auto-send</button>
+        <button class="warn" id="pauseBtn">⏸ Pause</button>
+        <button class="green" id="resumeBtn">▶ Resume</button>
+        <button class="red" id="stopBtn">⏹ Stop</button>
+        <button class="ghost" id="nextBtn">Send next (manual)</button>
+        <button class="ghost" id="resetFailedBtn">Reset failed → pending</button>
+      </div>
+    </div>
+
+    <div class="tabs">
+      <button data-tab="recipients" class="active">Recipients</button>
+      <button data-tab="groups">Groups &amp; import</button>
+      <button data-tab="compose">Compose</button>
+      <button data-tab="preview">Preview</button>
+      <button data-tab="log">Activity log</button>
+    </div>
+
+    <!-- recipients tab -->
+    <section id="tab-recipients">
+      <div class="row" style="margin-bottom:10px;max-width:900px;align-items:flex-end">
+        <input id="search" placeholder="Search name / email / service…">
+        <select id="groupFilter" style="max-width:180px"><option value="">All groups</option></select>
+        <select id="statusFilter" style="max-width:150px">
+          <option value="">All statuses</option>
+          <option value="pending">Pending</option>
+          <option value="sent">Sent</option>
+          <option value="failed">Failed</option>
+          <option value="skipped">Skipped</option>
+        </select>
+        <button class="green" id="addRecipientBtn" style="max-width:160px;flex:0 0 auto">+ Add recipient</button>
+        <button class="red" id="bulkDeleteBtn" style="max-width:190px;flex:0 0 auto" disabled>🗑 Delete selected (0)</button>
+      </div>
+      <div class="tablewrap">
+        <table>
+          <thead><tr>
+            <th><input type="checkbox" id="selAll" title="Select all shown"></th>
+            <th>#</th><th>On</th><th>Name (click to edit)</th><th>Service</th>
+            <th>Email</th><th>Contact</th><th>Group</th><th>Status</th><th></th>
+          </tr></thead>
+          <tbody id="rtbody"></tbody>
+        </table>
+      </div>
+      <div class="small muted" style="margin-top:6px">Click a row to preview its email · click Name / Service / Email / Contact cells to edit · toggle “On” to include/exclude.</div>
+    </section>
+
+    <!-- groups & import tab -->
+    <section id="tab-groups" style="display:none">
+      <div class="panel">
+        <h3>Import recipients (drag &amp; drop Excel / CSV)</h3>
+        <div class="small muted" style="margin-bottom:10px">
+          File columns: <code>Name</code>, <code>Service</code>, <code>Email</code>, <code>Contact</code>.
+          A group is <b>required</b> — pick one or create a new one below before dropping a file.
+          Duplicate emails are moved into the chosen group.
+        </div>
+        <div class="row" style="max-width:560px;align-items:flex-end">
+          <div>
+            <label>Import into group <span class="muted">(required)</span></label>
+            <select id="importGroup"><option value="">— Select a group —</option></select>
+          </div>
+          <div>
+            <label>…or create a new group</label>
+            <input id="importNewGroup" placeholder="e.g. Lahore Leads">
+          </div>
+        </div>
+        <div class="drop" id="dropZone" style="margin-top:12px">
+          <div class="big">Drop your .xlsx / .csv file here</div>
+          <div class="small">or click to browse</div>
+          <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" style="display:none">
+        </div>
+        <div id="importResult" class="small" style="margin-top:8px"></div>
+      </div>
+
+      <div class="panel">
+        <h3>Groups</h3>
+        <div class="row" style="max-width:560px;align-items:flex-end;margin-bottom:12px">
+          <div><label>New group name</label><input id="newGroupName" placeholder="e.g. Islamabad Clients"></div>
+          <div style="flex:0 0 auto"><button class="green" id="addGroupBtn">+ Create group</button></div>
+        </div>
+        <div class="grouplist" id="groupList"></div>
+      </div>
+    </section>
+
+    <!-- compose tab -->
+    <section id="tab-compose" style="display:none">
+      <div class="panel">
+        <h3>Compose proposal</h3>
+        <div class="small muted" style="margin-bottom:8px">
+          Paste your email data below. The agent formats it into a clean, professional
+          email and adds a <b>formal greeting with the recipient name</b> automatically —
+          don’t type a greeting here. Optional placeholders, filled per recipient at
+          send time:
+          <code>[Name]</code> <code>[Service]</code> <code>[Contact]</code>
+          <code>[Your Name]</code> <code>[Title]</code> <code>[Company]</code>.
+        </div>
+        <label>Subject</label>
+        <input id="custom_subject" placeholder="e.g. A [Service] proposal for [Name]">
+        <label>Body <span class="muted">(no greeting — the agent prepends it)</span></label>
+        <textarea id="custom_body" rows="16" placeholder="Paste the proposal text here…"></textarea>
+        <div class="btnrow">
+          <button class="green" id="saveComposeBtn">Save proposal</button>
+          <button class="ghost" id="previewComposeBtn">Preview</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- preview tab -->
+    <section id="tab-preview" style="display:none">
+      <div class="panel">
+        <div class="small muted">Previewing for <b id="pvName">sample</b> → <span id="pvTo"></span></div>
+        <div id="pvFlags"></div>
+        <div class="preview" style="margin-top:12px;padding:0;overflow:hidden">
+          <div class="subj" id="pvSubj" style="padding:14px 18px;margin:0"></div>
+          <iframe id="pvBody" title="Email preview" style="width:100%;border:0;display:block;min-height:620px;background:#f0eef7"></iframe>
+        </div>
+      </div>
+    </section>
+
+    <!-- log tab -->
+    <section id="tab-log" style="display:none">
+      <div class="log" id="logBox"></div>
+    </section>
+  </main>
+</div>
+
+<!-- add / edit recipient modal -->
+<div class="modal" id="recModal" style="display:none">
+  <div class="modalbox">
+    <h3 id="rmTitle">Add recipient</h3>
+    <div class="row">
+      <div><label>Name *</label><input id="rm_name"></div>
+      <div><label>Service</label><input id="rm_service"></div>
+    </div>
+    <div class="row">
+      <div><label>Email *</label><input id="rm_email" placeholder="contact@example.com"></div>
+      <div><label>Contact / phone</label><input id="rm_contact"></div>
+    </div>
+    <div class="row">
+      <div><label>Group</label><select id="rm_group_id"><option value="">— Ungrouped —</option></select></div>
+      <div><label>Included in campaign</label>
+        <select id="rm_included"><option value="1">Yes</option><option value="0">No</option></select></div>
+    </div>
+    <div id="rmError" class="flag" style="color:var(--err)"></div>
+    <div class="btnrow">
+      <button class="green" id="rmSave">Save</button>
+      <button class="ghost" id="rmCancel">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const SETTING_KEYS = ["smtp_user","smtp_pass","smtp_host","smtp_port","reply_to","sender_name","title",
+  "company","greeting_fallback","gap_seconds","daily_cap","custom_subject","custom_body","target_group"];
+let selectedRid = null;
+let selectedIds = new Set();   // recipients ticked for bulk actions
+let groupsCache = {groups:[], ungrouped:0};
+
+function toast(msg, isErr){
+  const t=$("toast"); t.textContent=msg; t.className="toast show"+(isErr?" err":"");
+  setTimeout(()=>t.className="toast",3500);
+}
+async function api(path, method="GET", body){
+  const opt={method,headers:{"Content-Type":"application/json"}};
+  if(body) opt.body=JSON.stringify(body);
+  const r=await fetch(path,opt);
+  if(r.status===401){ window.location="/login"; throw new Error("auth"); }
+  return r.json();
+}
+
+// ---- settings ----
+let lockedKeys=[];
+function fillSettings(s){
+  SETTING_KEYS.forEach(k=>{ if($(k) && document.activeElement!==$(k)) $(k).value = s[k] ?? ""; });
+}
+function applyLocks(){
+  lockedKeys.forEach(k=>{
+    const el=$(k); if(!el) return;
+    el.readOnly=true; el.tabIndex=-1;
+    el.style.opacity=".7"; el.style.cursor="not-allowed";
+    el.title="Locked — configured via .env / environment variables";
+    const lbl=$("lk_"+ (k==="smtp_user"?"user":k==="smtp_pass"?"pass":"")); if(lbl) lbl.textContent="🔒";
+  });
+}
+async function saveSettings(){
+  const body={};
+  SETTING_KEYS.forEach(k=>{ if($(k)) body[k]=$(k).value; });
+  if(body.smtp_pass==="********") delete body.smtp_pass;
+  await api("/api/settings","POST",body);
+  toast("Settings saved.");
+  refreshState(); refreshPreview();
+}
+$("saveBtn").onclick=saveSettings;
+
+// ---- state ----
+let settingsFilled=false;
+async function refreshState(fillForm=false){
+  const st=await api("/api/state");
+  groupsCache = st.groups || {groups:[], ungrouped:0};
+  if(fillForm || !settingsFilled){
+    lockedKeys=st.locked||[];
+    fillSettings(st.settings);
+    applyLocks();
+    settingsFilled=true;
+  }
+  syncGroupSelectors(st.settings.target_group);
+  const pill=$("statusPill"); pill.textContent=st.status; pill.className="pill s-"+st.status;
+  $("c_total").textContent=st.counts.total;
+  $("c_included").textContent=st.counts.included;
+  $("c_sent").textContent=st.counts.sent;
+  $("c_failed").textContent=st.counts.failed;
+  $("c_pending").textContent=st.counts.pending;
+  $("todayCount").textContent=st.counts.sent_today;
+  $("currentEmail").textContent=st.current||"—";
+  const f=$("readyFlags");
+  f.innerHTML = st.ready_problems.length
+    ? st.ready_problems.map(p=>`<div class="flag">⚠ ${p}</div>`).join("")
+    : `<div class="flag" style="color:var(--ok)">✓ Ready to send</div>`;
+  const run=st.status==="running", paused=st.status==="paused";
+  $("startBtn").disabled = run || paused || st.ready_problems.length>0;
+  $("pauseBtn").disabled = !run;
+  $("resumeBtn").disabled = !paused;
+  $("stopBtn").disabled = !(run||paused);
+  $("nextBtn").disabled = run;
+}
+
+// ---- group selectors (target, filter, import, modal) ----
+function groupOptions(selected, {allLabel, noneLabel}={}){
+  let html="";
+  if(allLabel!==undefined) html+=`<option value="">${allLabel}</option>`;
+  if(noneLabel!==undefined) html+=`<option value="">${noneLabel}</option>`;
+  groupsCache.groups.forEach(g=>{
+    html+=`<option value="${g.id}" ${String(selected)===String(g.id)?"selected":""}>${esc(g.name)} (${g.members})</option>`;
+  });
+  return html;
+}
+function syncGroupSelectors(targetSel){
+  // preserve current selections where possible
+  const tg=$("target_group"); const tgv = targetSel!==undefined?targetSel:tg.value;
+  tg.innerHTML = groupOptions(tgv,{allLabel:"All recipients"}); tg.value = tgv||"";
+  const gf=$("groupFilter"); const gfv=gf.value;
+  gf.innerHTML = `<option value="">All groups</option><option value="none">Ungrouped (${groupsCache.ungrouped})</option>`+groupOptions(gfv); gf.value=gfv;
+  const ig=$("importGroup"); const igv=ig.value;
+  ig.innerHTML = `<option value="">— Select a group —</option>`+groupOptions(igv); ig.value=igv;
+  const rg=$("rm_group_id"); const rgv=rg.value;
+  rg.innerHTML = `<option value="">— Ungrouped —</option>`+groupOptions(rgv); rg.value=rgv;
+}
+$("target_group").onchange=async()=>{ await api("/api/settings","POST",{target_group:$("target_group").value}); refreshState(); refreshRecipients(); };
+
+// ---- groups CRUD ----
+function renderGroups(){
+  const el=$("groupList");
+  const rows = groupsCache.groups;
+  let html = `<div class="grow ${''}"><span class="gname">Ungrouped</span><span class="gcount">${groupsCache.ungrouped} recipient(s)</span></div>`;
+  html += rows.map(g=>`
+    <div class="grow" data-id="${g.id}">
+      <span class="gname" onclick="filterByGroup(${g.id})" title="Show members">${esc(g.name)}</span>
+      <span class="gcount">${g.members} member(s) · ${g.sent} sent</span>
+      <button class="ghost small iconbtn" title="Rename" onclick="renameGroup(${g.id})">✎</button>
+      <button class="ghost small iconbtn" title="Send to this group" onclick="targetGroup(${g.id})">✉</button>
+      <button class="ghost small iconbtn" title="Delete group" onclick="deleteGroup(${g.id})">🗑</button>
+    </div>`).join("");
+  el.innerHTML = html || `<div class="muted small">No groups yet.</div>`;
+}
+async function addGroup(){
+  const name=$("newGroupName").value.trim();
+  if(!name){ toast("Enter a group name.",true); return; }
+  const r=await api("/api/group/add","POST",{name});
+  if(!r.ok){ toast(r.error,true); return; }
+  $("newGroupName").value=""; toast("Group created.");
+  await refreshState(); renderGroups();
+}
+async function renameGroup(id){
+  const g=groupsCache.groups.find(x=>x.id===id)||{};
+  const name=prompt("Rename group:", g.name); if(name===null) return;
+  const r=await api("/api/group/"+id,"POST",{name:name.trim()});
+  if(!r.ok){ toast(r.error,true); return; }
+  await refreshState(); renderGroups();
+}
+async function deleteGroup(id){
+  const g=groupsCache.groups.find(x=>x.id===id)||{};
+  if(!confirm(`Delete group "${g.name}"? Its ${g.members} recipient(s) will be kept but moved to Ungrouped.`)) return;
+  await api("/api/group/"+id+"/delete","POST");
+  toast("Group deleted.");
+  await refreshState(); renderGroups(); refreshRecipients();
+}
+function filterByGroup(id){ switchTab("recipients"); $("groupFilter").value=String(id); refreshRecipients(); }
+async function targetGroup(id){
+  $("target_group").value=String(id);
+  await api("/api/settings","POST",{target_group:String(id)});
+  toast("Campaign target set to this group.");
+  refreshState();
+}
+$("addGroupBtn").onclick=addGroup;
+window.renameGroup=renameGroup; window.deleteGroup=deleteGroup;
+window.filterByGroup=filterByGroup; window.targetGroup=targetGroup;
+
+// ---- drag & drop import ----
+const dz=$("dropZone");
+dz.onclick=()=>$("fileInput").click();
+$("fileInput").onchange=e=>{ if(e.target.files[0]) uploadFile(e.target.files[0]); e.target.value=""; };
+["dragenter","dragover"].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.add("hover");}));
+["dragleave","drop"].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.remove("hover");}));
+dz.addEventListener("drop",e=>{ const f=e.dataTransfer.files[0]; if(f) uploadFile(f); });
+async function uploadFile(file){
+  const ng=$("importNewGroup").value.trim();
+  const gid=$("importGroup").value;
+  // A group is required — block the import until one is chosen or created.
+  if(!ng && !gid){
+    $("importResult").innerHTML=`<span style="color:var(--err)">⚠ Select an existing group or type a new group name before importing.</span>`;
+    toast("Select a group before importing.",true);
+    return;
+  }
+  const fd=new FormData();
+  fd.append("file",file);
+  if(ng) fd.append("new_group",ng); else fd.append("group_id",gid);
+  $("importResult").innerHTML=`<span class="muted">Uploading ${esc(file.name)}…</span>`;
+  const r=await fetch("/api/import",{method:"POST",body:fd});
+  const j=await r.json();
+  if(!j.ok){ $("importResult").innerHTML=`<span style="color:var(--err)">⚠ ${esc(j.error||"Import failed")}</span>`; return; }
+  $("importResult").innerHTML=`<span style="color:var(--ok)">✓ Imported ${j.added} recipient(s), skipped ${j.skipped}.</span>`;
+  $("importNewGroup").value="";
+  toast(`Imported ${j.added} recipient(s).`);
+  await refreshState(); renderGroups(); refreshRecipients();
+}
+
+// ---- recipients ----
+let rcache=[];
+async function refreshRecipients(){
+  if($("rtbody").querySelector("input")) return;
+  const q=encodeURIComponent($("search").value);
+  const sfx=$("statusFilter").value;
+  const grp=$("groupFilter").value;
+  rcache=await api(`/api/recipients?q=${q}&status=${sfx}&group=${grp}`);
+  const tb=$("rtbody");
+  tb.innerHTML=rcache.map(r=>`
+    <tr data-id="${r.id}" class="${r.id===selectedRid?'sel':''}">
+      <td><input type="checkbox" class="rowsel" ${selectedIds.has(r.id)?'checked':''} onclick="event.stopPropagation()" onchange="toggleSel(${r.id},this.checked)"></td>
+      <td class="muted">${r.id}</td>
+      <td><input type="checkbox" ${r.included?'checked':''} onclick="event.stopPropagation()" onchange="toggleInc(${r.id},this.checked)"></td>
+      <td class="edit" data-f="name">${esc(r.name||'')||'<span class=muted>—</span>'}</td>
+      <td class="edit" data-f="service">${esc(r.service||'')||'<span class=muted>—</span>'}</td>
+      <td class="edit" data-f="email">${esc(r.email||'')}</td>
+      <td class="edit" data-f="contact">${esc(r.contact||'')||'<span class=muted>—</span>'}</td>
+      <td>${r.group_name?`<span class="badge">${esc(r.group_name)}</span>`:'<span class=muted>—</span>'}</td>
+      <td><span class="st ${r.status}">${r.status}</span>${r.error?` <span class="muted small" title="${esc(r.error)}">⚠</span>`:''}</td>
+      <td style="white-space:nowrap">
+        <button class="green small iconbtn" title="Send to this recipient now" onclick="event.stopPropagation();sendRow(${r.id})">✉</button>
+        <button class="ghost small iconbtn" title="Edit" onclick="event.stopPropagation();openRecModal(${r.id})">✎</button>
+        <button class="ghost small iconbtn" title="Delete" onclick="event.stopPropagation();deleteRow(${r.id})">🗑</button>
+        ${r.status!=='pending'?`<button class="ghost small iconbtn" title="Reset to pending" onclick="event.stopPropagation();resetRow(${r.id})">↺</button>`:''}
+      </td>
+    </tr>`).join("");
+  tb.querySelectorAll("tr").forEach(tr=>{
+    tr.onclick=()=>{ selectedRid=+tr.dataset.id; refreshPreview(); switchTab('preview'); markSel(); };
+    tr.querySelectorAll("td.edit").forEach(td=>{
+      td.onclick=(e)=>{ e.stopPropagation(); startEdit(td,+tr.dataset.id); };
+    });
+  });
+  // prune ids no longer visible, then refresh the bulk bar / select-all state
+  const shown=new Set(rcache.map(r=>r.id));
+  [...selectedIds].forEach(id=>{ if(!shown.has(id)) selectedIds.delete(id); });
+  updateBulkBar(); syncSelAll();
+}
+
+// ---- bulk selection ----
+function toggleSel(id,on){ on?selectedIds.add(id):selectedIds.delete(id); updateBulkBar(); syncSelAll(); }
+function updateBulkBar(){
+  const n=selectedIds.size, b=$("bulkDeleteBtn");
+  b.disabled = n===0; b.textContent = `🗑 Delete selected (${n})`;
+}
+function syncSelAll(){
+  const boxes=[...document.querySelectorAll("#rtbody .rowsel")];
+  const all = boxes.length>0 && boxes.every(b=>b.checked);
+  const sa=$("selAll"); sa.checked=all;
+  sa.indeterminate = !all && boxes.some(b=>b.checked);
+}
+$("selAll").onchange=()=>{
+  const on=$("selAll").checked;
+  rcache.forEach(r=>{ on?selectedIds.add(r.id):selectedIds.delete(r.id); });
+  document.querySelectorAll("#rtbody .rowsel").forEach(b=>b.checked=on);
+  updateBulkBar();
+};
+$("bulkDeleteBtn").onclick=async()=>{
+  const ids=[...selectedIds];
+  if(!ids.length) return;
+  if(!confirm(`Delete ${ids.length} selected recipient(s)? This cannot be undone.`)) return;
+  const r=await api("/api/recipients/delete","POST",{ids});
+  toast(`Deleted ${r.deleted} recipient(s).`);
+  if(ids.includes(selectedRid)) selectedRid=null;
+  selectedIds.clear();
+  refreshRecipients(); refreshState();
+};
+window.toggleSel=toggleSel;
+function markSel(){ document.querySelectorAll("#rtbody tr").forEach(tr=>tr.classList.toggle("sel",+tr.dataset.id===selectedRid)); }
+function esc(s){return (s+"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+
+function startEdit(td,id){
+  if(td.querySelector("input")) return;
+  const field=td.dataset.f; const old=td.textContent==="—"?"":td.textContent;
+  td.innerHTML=`<input value="${esc(old)}" style="padding:3px 5px">`;
+  const inp=td.querySelector("input"); inp.focus(); inp.select();
+  const done=async(save)=>{
+    if(save && inp.value!==old){
+      const r=await api(`/api/recipient/${id}`,"POST",{[field]:inp.value});
+      if(!r.ok){ toast(r.error||"Update failed",true); } else { toast("Updated."); }
+    }
+    refreshRecipients(); if(id===selectedRid) refreshPreview();
+  };
+  inp.onblur=()=>done(true);
+  inp.onkeydown=e=>{ if(e.key==="Enter")inp.blur(); if(e.key==="Escape")done(false); };
+}
+async function toggleInc(id,val){ await api(`/api/recipient/${id}`,"POST",{included:val?1:0}); refreshState(); }
+async function resetRow(id){ await api(`/api/recipient/${id}/reset`,"POST"); refreshRecipients(); refreshState(); }
+
+// ---- add / edit / delete recipient ----
+const REC_FIELDS=["name","service","email","contact"];
+let editingRid=null;
+function openRecModal(rid){
+  editingRid = rid || null;
+  $("rmError").textContent="";
+  const r = rid ? (rcache.find(x=>x.id===rid)||{}) : {};
+  $("rmTitle").textContent = rid ? `Edit recipient #${rid}` : "Add recipient";
+  REC_FIELDS.forEach(f=>{ if($("rm_"+f)) $("rm_"+f).value = r[f] ?? ""; });
+  syncGroupSelectors();
+  $("rm_group_id").value = (r.group_id!=null ? String(r.group_id) : "");
+  $("rm_included").value = (rid ? (r.included?1:0) : 1);
+  $("recModal").style.display="flex";
+  $("rm_name").focus();
+}
+function closeRecModal(){ $("recModal").style.display="none"; editingRid=null; }
+async function saveRecipient(){
+  const body={included:+$("rm_included").value, group_id:$("rm_group_id").value||null};
+  REC_FIELDS.forEach(f=>{ if($("rm_"+f)) body[f]=$("rm_"+f).value.trim(); });
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(body.email)){ $("rmError").textContent="A valid email is required."; return; }
+  const url = editingRid ? `/api/recipient/${editingRid}` : "/api/recipient/add";
+  const r = await api(url,"POST",body);
+  if(!r.ok){ $("rmError").textContent=r.error||"Could not save."; return; }
+  closeRecModal();
+  toast(editingRid?"Recipient updated.":"Recipient added.");
+  refreshRecipients(); refreshState();
+}
+async function deleteRow(id){
+  const r=rcache.find(x=>x.id===id)||{};
+  if(!confirm(`Delete ${r.name||"this recipient"} (${r.email||""})? This cannot be undone.`)) return;
+  await api(`/api/recipient/${id}/delete`,"POST");
+  if(id===selectedRid) selectedRid=null;
+  toast("Recipient deleted.");
+  refreshRecipients(); refreshState();
+}
+$("addRecipientBtn").onclick=()=>openRecModal(null);
+$("rmSave").onclick=saveRecipient;
+$("rmCancel").onclick=closeRecModal;
+$("recModal").onclick=e=>{ if(e.target===$("recModal")) closeRecModal(); };
+window.toggleInc=toggleInc; window.resetRow=resetRow;
+window.openRecModal=openRecModal; window.deleteRow=deleteRow; window.sendRow=sendRow;
+
+$("search").oninput=debounce(refreshRecipients,250);
+$("statusFilter").onchange=refreshRecipients;
+$("groupFilter").onchange=refreshRecipients;
+function debounce(fn,ms){let t;return(...a)=>{clearTimeout(t);t=setTimeout(()=>fn(...a),ms);};}
+
+// ---- compose ----
+async function saveCompose(){
+  await api("/api/settings","POST",{custom_subject:$("custom_subject").value,custom_body:$("custom_body").value});
+  toast("Proposal saved.");
+  refreshState();
+}
+$("saveComposeBtn").onclick=saveCompose;
+$("previewComposeBtn").onclick=async()=>{ await saveCompose(); switchTab("preview"); };
+
+// ---- send to a single recipient ----
+async function sendRow(id){
+  const r=rcache.find(x=>x.id===id)||{};
+  if(!confirm(`Send the proposal now to ${r.name||"this recipient"} (${r.email||""})?`)) return;
+  const res=await api(`/api/recipient/${id}/send`,"POST");
+  res.ok?toast("Sent to "+res.email):toast(res.error||"Send failed",true);
+  refreshRecipients(); refreshState();
+}
+
+// ---- preview ----
+async function refreshPreview(){
+  const p=await api("/api/preview","POST",{recipient_id:selectedRid,draft_id:"custom"});
+  $("pvName").textContent=p.name||"sample";
+  $("pvTo").textContent=p.to||"";
+  $("pvSubj").textContent=p.subject;
+  const ifr=$("pvBody");
+  ifr.onload=()=>{ try{ ifr.style.height=(ifr.contentWindow.document.body.scrollHeight+24)+"px"; }catch(e){} };
+  ifr.srcdoc=p.html;
+  $("pvFlags").innerHTML = (p.unresolved&&p.unresolved.length)
+    ? `<div class="flag">⚠ Unfilled placeholders: ${p.unresolved.join(", ")} — fill these in settings before sending.</div>` : "";
+}
+
+// ---- controls ----
+$("startBtn").onclick=async()=>{ const r=await api("/api/start","POST"); r.ok?toast("Campaign started."):toast(r.error,true); refreshState(); };
+$("pauseBtn").onclick=async()=>{ await api("/api/pause","POST"); refreshState(); };
+$("resumeBtn").onclick=async()=>{ await api("/api/resume","POST"); refreshState(); };
+$("stopBtn").onclick=async()=>{ await api("/api/stop","POST"); refreshState(); };
+$("nextBtn").onclick=async()=>{ const r=await api("/api/send_next","POST"); r.ok?toast("Sent to "+r.email):toast(r.error,true); refreshState(); refreshRecipients(); };
+$("resetFailedBtn").onclick=async()=>{ const r=await api("/api/reset_failed","POST"); toast(`Reset ${r.reset} failed → pending`); refreshState(); refreshRecipients(); };
+$("testBtn").onclick=async()=>{
+  $("testBtn").disabled=true; $("testBtn").textContent="Sending…";
+  const r=await api("/api/test","POST",{to:$("testTo").value});
+  $("testBtn").disabled=false; $("testBtn").textContent="Send test email";
+  r.ok?toast("Test sent to "+r.to):toast("Test failed: "+r.error,true);
+};
+
+// ---- log ----
+async function refreshLog(){
+  const rows=await api("/api/log?limit=80");
+  $("logBox").innerHTML=rows.map(r=>`<div class="li ${r.level}">[${r.ts}] ${esc(r.message)}</div>`).join("");
+  $("logBox").scrollTop=$("logBox").scrollHeight;
+}
+
+// ---- tabs ----
+function switchTab(name){
+  document.querySelectorAll(".tabs button").forEach(b=>b.classList.toggle("active",b.dataset.tab===name));
+  ["recipients","groups","compose","preview","log"].forEach(t=>$("tab-"+t).style.display=t===name?"":"none");
+  if(name==="groups") renderGroups();
+  if(name==="preview") refreshPreview();
+  if(name==="log") refreshLog();
+}
+document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>switchTab(b.dataset.tab));
+
+// ---- boot + polling ----
+async function boot(){
+  await refreshState(true);
+  await refreshRecipients();
+  renderGroups();
+}
+boot();
+setInterval(()=>{ refreshState(); }, 2500);
+setInterval(()=>{
+  const active=$("statusPill").textContent;
+  if(active==="running"){ refreshRecipients(); if($("tab-log").style.display!=="none") refreshLog(); }
+}, 4000);
+</script>
+</body>
+</html>
