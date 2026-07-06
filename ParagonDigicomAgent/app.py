@@ -13,11 +13,14 @@ import os
 import re
 import sys
 import ssl
+import json
 import time
 import secrets
 import sqlite3
 import smtplib
 import threading
+import urllib.request
+import urllib.error
 from datetime import timedelta
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
@@ -50,6 +53,9 @@ ENV_SETTINGS = {k: v for k, v in {
     "smtp_port":   os.environ.get("SMTP_PORT", ""),
     "smtp_user":   os.environ.get("SMTP_USER", ""),
     "smtp_pass":   os.environ.get("SMTP_PASS", ""),
+    # Resend HTTPS transport (bypasses blocked SMTP ports on Railway/Vercel/etc).
+    # When set, the app sends over https://api.resend.com instead of SMTP.
+    "resend_api_key": os.environ.get("RESEND_API_KEY", ""),
     "from_email":  os.environ.get("FROM_EMAIL", ""),
     "reply_to":    os.environ.get("REPLY_TO", ""),
     "sender_name": os.environ.get("SENDER_NAME", ""),
@@ -65,7 +71,8 @@ DEFAULT_SETTINGS = {
     "smtp_port":   "587",
     "smtp_user":   "",          # your Outlook email address
     "smtp_pass":   "",          # your Outlook app password
-    "from_email":  "",          # defaults to smtp_user
+    "resend_api_key": "",       # if set, send via Resend HTTPS API instead of SMTP
+    "from_email":  "",          # SMTP: defaults to smtp_user. Resend: MUST be a verified-domain address.
     "reply_to":    "",
     "sender_name": "",
     "title":       "",
@@ -395,13 +402,18 @@ class Sender:
             "sent_today": self.sent_today(),
         }
 
-    # ---- core send of one message over Outlook SMTP ----
+    # ---- core send of one message (Resend HTTPS when configured, else SMTP) ----
     def send_one(self, recipient, settings):
         """Send to one recipient row (sqlite Row or dict). Returns (ok, error)."""
         rec = dict(recipient)
         rendered = proposals.render(settings.get("draft_id"), rec, settings)
         if rendered["unresolved"]:
             return False, "Unresolved placeholders: " + ", ".join(rendered["unresolved"])
+
+        # Prefer the Resend HTTPS API when a key is configured — this sends over
+        # port 443 and works on hosts (Railway, Vercel, …) that block SMTP ports.
+        if (settings.get("resend_api_key") or "").strip():
+            return self._send_via_resend(rec, rendered, settings)
 
         user = (settings.get("smtp_user") or "").strip()
         # Outlook rejects a From that isn't the authenticated mailbox, so default
@@ -439,6 +451,58 @@ class Sender:
         except Exception as e:
             return False, f"{type(e).__name__}: {e}"
 
+    # ---- send one message over the Resend HTTPS API (port 443) ----
+    def _send_via_resend(self, rec, rendered, settings):
+        """POST the rendered email to https://api.resend.com/emails.
+
+        Resend requires the From address to live on a domain you've verified in
+        the Resend dashboard (you can't send as an arbitrary outlook.com address).
+        Returns (ok, error).
+        """
+        api_key = (settings.get("resend_api_key") or "").strip()
+        from_email = (settings.get("from_email") or "").strip()
+        if not from_email:
+            return False, "Resend needs a From address on your verified domain (set From / FROM_EMAIL)."
+
+        sender = formataddr((settings.get("sender_name") or from_email, from_email))
+        payload = {
+            "from": sender,
+            "to": [rec["email"]],
+            "subject": rendered["subject"],
+            "html": rendered["html"],
+            "text": rendered["body"],
+        }
+        if settings.get("reply_to"):
+            payload["reply_to"] = settings["reply_to"]
+
+        data = json.dumps(payload).encode("utf-8")
+        req = urllib.request.Request(
+            "https://api.resend.com/emails",
+            data=data,
+            method="POST",
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+                # Resend sits behind Cloudflare, which blocks the default
+                # "Python-urllib/x" agent with a 403 (error code 1010). Send a
+                # normal User-Agent so the request isn't filtered.
+                "User-Agent": "ParagonDigicomAgent/1.0",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                resp.read()  # drain; a 2xx means Resend accepted the message
+            return True, ""
+        except urllib.error.HTTPError as e:
+            body = ""
+            try:
+                body = e.read().decode("utf-8", "replace")[:300]
+            except Exception:
+                pass
+            return False, f"Resend HTTP {e.code}: {body or e.reason}"
+        except Exception as e:
+            return False, f"{type(e).__name__}: {e}"
+
     def _mark(self, rid, status, error="", draft=""):
         with db() as conn:
             conn.execute(
@@ -449,10 +513,16 @@ class Sender:
 
     def validate_ready(self, settings):
         problems = []
-        if not settings.get("smtp_user") or not EMAIL_RE.match(settings.get("smtp_user", "")):
-            problems.append("Outlook email address (SMTP user) is missing or invalid.")
-        if not settings.get("smtp_pass"):
-            problems.append("Outlook app password is missing.")
+        if (settings.get("resend_api_key") or "").strip():
+            # Resend transport: needs an API key + a From on the verified domain.
+            if not settings.get("from_email") or not EMAIL_RE.match(settings.get("from_email", "")):
+                problems.append("Resend From address (on your verified domain) is missing or invalid.")
+        else:
+            # Outlook SMTP transport.
+            if not settings.get("smtp_user") or not EMAIL_RE.match(settings.get("smtp_user", "")):
+                problems.append("Outlook email address (SMTP user) is missing or invalid.")
+            if not settings.get("smtp_pass"):
+                problems.append("Outlook app password is missing.")
         if not settings.get("sender_name"):
             problems.append("Your Name is required (used in the email body & signature).")
         if not (settings.get("custom_subject") or "").strip():
@@ -659,6 +729,7 @@ def api_state():
     s = get_settings()
     safe = dict(s)
     safe["smtp_pass"] = "********" if s.get("smtp_pass") else ""
+    safe["resend_api_key"] = "********" if s.get("resend_api_key") else ""
     return jsonify({
         "status": sender.status,
         "current": sender.current,
@@ -676,6 +747,8 @@ def api_settings():
     data = request.get_json(force=True) or {}
     if data.get("smtp_pass") in ("********", None):
         data.pop("smtp_pass", None)
+    if data.get("resend_api_key") in ("********", None):
+        data.pop("resend_api_key", None)
     save_settings(data)
     return jsonify({"ok": True})
 
