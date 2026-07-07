@@ -482,7 +482,9 @@ async function uploadFile(file){
 // ---- recipients ----
 let rcache=[];
 async function refreshRecipients(){
-  if($("rtbody").querySelector("input")) return;
+  // Don't re-render while a cell is being edited inline (that would destroy the
+  // edit box). Row checkboxes always exist, so only guard on an edit-cell input.
+  if($("rtbody").querySelector("td.edit input")) return;
   const q=encodeURIComponent($("search").value);
   const sfx=$("statusFilter").value;
   const grp=$("groupFilter").value;

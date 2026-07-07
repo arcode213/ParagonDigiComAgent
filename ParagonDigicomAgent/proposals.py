@@ -147,57 +147,45 @@ def render(draft_id, recipient, settings):
 
 
 # ---------------------------------------------------------------------------
-# HTML email template
+# HTML email template — plain, natural styling only
 # ---------------------------------------------------------------------------
-# Brand assets used to dress the proposal in a professional layout.
-# Each is overridable from settings via a "brand_<key>" entry.
-BRAND = {
-    "name": "ParagonDigicom",
-    "tagline": "Digital solutions that scale your business",
-    "website": "",
-    "email": "",
-    "phone": "",
-}
+# Typography for the plain, natural email. One clean sans-serif stack, a
+# comfortable reading size, and roomy line spacing — no banners, buttons, or
+# branded chrome, so the message reads like a normal email a person typed.
+FONT_STACK = ("-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,"
+              "Helvetica,Arial,sans-serif")
+LINK_STYLE = "color:#1155cc;text-decoration:none;"
 
 
 def _body_inner_html(body):
-    """Convert the plain-text proposal body into clean inner HTML."""
+    """Convert the plain-text proposal body into clean, natural inner HTML."""
     import html as _html
 
     def linkify(line):
         line = _html.escape(line)
         line = re.sub(
             r"(https?://[^\s|]+)",
-            r'<a href="\1" style="color:#6c4bd6;text-decoration:none;">\1</a>',
+            rf'<a href="\1" style="{LINK_STYLE}">\1</a>',
             line,
         )
         line = re.sub(
             r"([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})",
-            r'<a href="mailto:\1" style="color:#6c4bd6;text-decoration:none;">\1</a>',
+            rf'<a href="mailto:\1" style="{LINK_STYLE}">\1</a>',
             line,
         )
         return line
 
-    closings = ("best regards", "warm regards", "kind regards", "regards",
-                "sincerely", "thanks", "thank you", "yours faithfully",
-                "yours sincerely")
-
     def is_bullet(line):
         return line.lstrip().startswith(("•", "- "))
 
-    parts = []
-    sig_started = False
-    for bi, block in enumerate(body.split("\n\n")):
-        lines = block.split("\n")
-        first = lines[0].strip().rstrip(",").lower() if lines else ""
-        if not sig_started and first in closings:
-            sig_started = True
+    # Every paragraph reads the same — no bold/coloured lead line, no shrunken
+    # grey signature. Just even spacing, like text typed straight into Gmail.
+    para_style = "margin:0 0 16px 0;"
 
+    parts = []
+    for block in body.split("\n\n"):
+        lines = block.split("\n")
         i = 0
-        para_style = ("margin:0 0 4px 0;color:#5f6b7a;font-size:14px;"
-                      if sig_started else "margin:0 0 16px 0;")
-        if bi == 0 and not sig_started:
-            para_style = "margin:0 0 16px 0;font-weight:700;color:#2a1c4a;"
         while i < len(lines):
             if is_bullet(lines[i]):
                 items = []
@@ -208,7 +196,7 @@ def _body_inner_html(body):
                     )
                     i += 1
                 parts.append(
-                    '<ul style="margin:0 0 16px 0;padding-left:20px;">'
+                    '<ul style="margin:0 0 16px 0;padding-left:22px;">'
                     + "".join(items) + "</ul>"
                 )
             else:
@@ -222,39 +210,12 @@ def _body_inner_html(body):
 
 
 def _email_template(inner_html, settings):
-    """Wrap the proposal body in a polished, email-client-safe HTML shell."""
-    s = settings or {}
+    """Wrap the body in a plain, natural email shell — clean typography only.
 
-    def pick(key):
-        return (s.get("brand_" + key) or "").strip() or BRAND[key]
-
-    name, tagline = pick("name"), pick("tagline")
-    website, email, phone = pick("website"), pick("email"), pick("phone")
-    website_display = re.sub(r"^https?://", "", website).rstrip("/") if website else ""
-
-    # Footer contact line — only include the pieces that are configured.
-    bits = []
-    if website:
-        bits.append(f'<a href="{website}" style="color:#6c4bd6;text-decoration:none;">{website_display}</a>')
-    if email:
-        bits.append(f'<a href="mailto:{email}" style="color:#6c4bd6;text-decoration:none;">{email}</a>')
-    if phone:
-        bits.append(phone)
-    contact_line = "&nbsp;·&nbsp; ".join(bits)
-
-    cta = ""
-    if website:
-        cta = f"""
-      <tr><td style="padding:0 32px 28px;">
-        <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-          <td align="center" style="border-radius:8px;background:#6c4bd6;">
-            <a href="{website}" style="display:inline-block;padding:13px 26px;color:#ffffff;font-size:14px;
-               font-weight:700;text-decoration:none;border-radius:8px;font-family:Arial,Helvetica,sans-serif;">
-               Visit {name} &rarr;</a>
-          </td>
-        </tr></table>
-      </td></tr>"""
-
+    No header banner, logo, call-to-action button, or branded footer. Just the
+    message set in a readable font with comfortable spacing, so it looks like a
+    normal personal email rather than a marketing template.
+    """
     return f"""\
 <!DOCTYPE html>
 <html lang="en">
@@ -263,28 +224,11 @@ def _email_template(inner_html, settings):
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="x-apple-disable-message-reformatting">
 </head>
-<body style="margin:0;padding:0;background:#f0eef7;-webkit-text-size-adjust:100%;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f0eef7;">
-  <tr><td align="center" style="padding:24px 12px;">
-    <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"
-           style="width:600px;max-width:600px;background:#ffffff;border-radius:14px;overflow:hidden;
-                  box-shadow:0 4px 18px rgba(42,28,74,.10);font-family:Arial,Helvetica,sans-serif;">
-      <!-- header -->
-      <tr><td style="background:#2a1c4a;background:linear-gradient(135deg,#2a1c4a 0%,#6c4bd6 100%);padding:28px 32px;">
-        <div style="font-size:24px;font-weight:800;color:#ffffff;letter-spacing:.3px;">{name}</div>
-        <div style="font-size:13px;color:#d8ccf5;margin-top:5px;">{tagline}</div>
-      </td></tr>
-      <!-- body -->
-      <tr><td style="padding:32px;color:#202124;font-size:15px;line-height:1.65;
-                     font-family:Arial,Helvetica,sans-serif;">{inner_html}</td></tr>
-      {cta}
-      <!-- footer -->
-      <tr><td style="padding:22px 32px 28px;border-top:1px solid #eceff3;background:#faf9fd;
-                     color:#7a869a;font-size:12px;line-height:1.7;font-family:Arial,Helvetica,sans-serif;">
-        {f'<div>{contact_line}</div>' if contact_line else ''}
-        <div style="margin-top:12px;color:#9aa6b8;">&copy; {name}. {tagline}.</div>
-      </td></tr>
-    </table>
+<body style="margin:0;padding:0;background:#ffffff;-webkit-text-size-adjust:100%;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#ffffff;">
+  <tr><td align="left" style="padding:20px 16px;">
+    <div style="max-width:600px;margin:0;color:#222222;font-size:15px;line-height:1.6;
+                font-family:{FONT_STACK};">{inner_html}</div>
   </td></tr>
 </table>
 </body>

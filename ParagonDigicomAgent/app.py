@@ -62,7 +62,14 @@ ENV_SETTINGS = {k: v for k, v in {
     "title":       os.environ.get("SENDER_TITLE", ""),
     "company":     os.environ.get("COMPANY", ""),
 }.items() if v != ""}
-LOCKED_KEYS = set(ENV_SETTINGS)
+
+# Only the email ACCOUNT / transport config stays locked to the environment —
+# credentials and deliverability settings must never be editable from the browser.
+# Everything else the environment provides (sender identity, reply-to) is treated
+# as a starting value that CAN be edited and saved from the web UI.
+ACCOUNT_KEYS = {"smtp_host", "smtp_port", "smtp_user", "smtp_pass",
+                "resend_api_key", "from_email"}
+LOCKED_KEYS = {k for k in ENV_SETTINGS if k in ACCOUNT_KEYS}
 
 DEFAULT_SETTINGS = {
     # Outlook / Office 365 SMTP defaults. Personal outlook.com and many M365
@@ -220,7 +227,15 @@ def get_settings():
     s = {r["key"]: r["value"] for r in rows}
     for k, v in DEFAULT_SETTINGS.items():
         s.setdefault(k, v)
-    s.update(ENV_SETTINGS)  # locked keys are always authoritative & current
+    # Account/transport keys from the environment are authoritative — always use
+    # them, ignoring any DB or browser value.
+    for k in LOCKED_KEYS:
+        s[k] = ENV_SETTINGS[k]
+    # Other env values (sender identity, reply-to) only SEED the field: they show
+    # until the user saves their own value from the UI, which then takes over.
+    for k, v in ENV_SETTINGS.items():
+        if k not in LOCKED_KEYS and not (s.get(k) or "").strip():
+            s[k] = v
     return s
 
 
