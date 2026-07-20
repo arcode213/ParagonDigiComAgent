@@ -214,10 +214,27 @@ def init_db():
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 ts TEXT, level TEXT, message TEXT
             );
+            -- Permanent send history. recipients.status is per-campaign and gets
+            -- reset between campaigns, so the daily cap counts from here instead.
+            CREATE TABLE IF NOT EXISTS sends (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                recipient_id INTEGER,
+                email TEXT DEFAULT '',
+                sent_at TEXT DEFAULT ''
+            );
+            CREATE INDEX IF NOT EXISTS idx_sends_sent_at ON sends(sent_at);
             """
         )
         for k, v in DEFAULT_SETTINGS.items():
             conn.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (k, v))
+        # One-time backfill: seed the send history from already-sent recipients so
+        # the daily cap stays accurate on databases created before this table.
+        if not conn.execute("SELECT 1 FROM sends LIMIT 1").fetchone():
+            conn.execute(
+                "INSERT INTO sends (recipient_id, email, sent_at) "
+                "SELECT id, email, sent_at FROM recipients "
+                "WHERE status='sent' AND sent_at<>''"
+            )
         conn.commit()
 
 
@@ -378,10 +395,28 @@ class Sender:
         today = time.strftime("%Y-%m-%d")
         with db() as conn:
             row = conn.execute(
-                "SELECT COUNT(*) c FROM recipients WHERE status='sent' AND substr(sent_at,1,10)=?",
+                "SELECT COUNT(*) c FROM sends WHERE substr(sent_at,1,10)=?",
                 (today,),
             ).fetchone()
         return row["c"]
+
+    def reset_cycle(self, settings=None, include_sent=True):
+        """Put recipients back to 'pending' so a new campaign can run over them.
+
+        Called automatically when a campaign is started and nothing is pending
+        (i.e. the previous campaign already processed everyone), and manually
+        from the UI. Only touches the campaign's target group.
+        """
+        settings = settings or get_settings()
+        clause, args = self._target_clause(settings)
+        states = "('sent','failed','skipped')" if include_sent else "('failed','skipped')"
+        with db() as conn:
+            cur = conn.execute(
+                f"UPDATE recipients SET status='pending', error='', sent_at='' "
+                f"WHERE status IN {states}" + clause, args
+            )
+            conn.commit()
+        return cur.rowcount
 
     def next_pending(self, settings=None):
         settings = settings or get_settings()
@@ -519,11 +554,18 @@ class Sender:
             return False, f"{type(e).__name__}: {e}"
 
     def _mark(self, rid, status, error="", draft=""):
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
         with db() as conn:
             conn.execute(
                 "UPDATE recipients SET status=?, error=?, draft_used=?, sent_at=? WHERE id=?",
-                (status, error, draft, time.strftime("%Y-%m-%d %H:%M:%S") if status == "sent" else "", rid),
+                (status, error, draft, now if status == "sent" else "", rid),
             )
+            if status == "sent":
+                row = conn.execute("SELECT email FROM recipients WHERE id=?", (rid,)).fetchone()
+                conn.execute(
+                    "INSERT INTO sends (recipient_id, email, sent_at) VALUES (?,?,?)",
+                    (rid, row["email"] if row else "", now),
+                )
             conn.commit()
 
     def validate_ready(self, settings):
@@ -600,7 +642,14 @@ class Sender:
             if problems:
                 return {"ok": False, "error": " ".join(problems)}
             if not self.next_pending(settings):
-                return {"ok": False, "error": "No pending recipients to send (check the target group)."}
+                # Previous campaign already processed everyone — start a fresh
+                # cycle by putting them back to pending.
+                n = self.reset_cycle(settings)
+                if n:
+                    log("info", f"New campaign cycle — reset {n} recipient(s) to pending.")
+                if not self.next_pending(settings):
+                    return {"ok": False,
+                            "error": "No recipients to send to (check the target group and that rows are included)."}
             self.status = "running"
             self.wake.set()
             if not self.thread or not self.thread.is_alive():
@@ -1028,6 +1077,16 @@ def api_reset_failed():
         cur = conn.execute("UPDATE recipients SET status='pending', error='' WHERE status='failed'")
         conn.commit()
     return jsonify({"ok": True, "reset": cur.rowcount})
+
+
+@app.route("/api/reset_campaign", methods=["POST"])
+def api_reset_campaign():
+    """Reset the target group back to 'pending' for a fresh campaign run."""
+    if sender.status in ("running", "paused", "stopping"):
+        return jsonify({"ok": False, "error": "Stop the campaign before resetting."})
+    n = sender.reset_cycle()
+    log("info", f"Campaign reset — {n} recipient(s) set back to pending.")
+    return jsonify({"ok": True, "reset": n})
 
 
 @app.route("/api/recipient/<int:rid>/send", methods=["POST"])

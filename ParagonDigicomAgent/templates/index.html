@@ -158,6 +158,7 @@
         <button class="red" id="stopBtn">⏹ Stop</button>
         <button class="ghost" id="nextBtn">Send next (manual)</button>
         <button class="ghost" id="resetFailedBtn">Reset failed → pending</button>
+        <button class="ghost" id="resetCampaignBtn">Reset campaign (all → pending)</button>
       </div>
     </div>
 
@@ -655,6 +656,12 @@ $("resumeBtn").onclick=async()=>{ await api("/api/resume","POST"); refreshState(
 $("stopBtn").onclick=async()=>{ await api("/api/stop","POST"); refreshState(); };
 $("nextBtn").onclick=async()=>{ const r=await api("/api/send_next","POST"); r.ok?toast("Sent to "+r.email):toast(r.error,true); refreshState(); refreshRecipients(); };
 $("resetFailedBtn").onclick=async()=>{ const r=await api("/api/reset_failed","POST"); toast(`Reset ${r.reset} failed → pending`); refreshState(); refreshRecipients(); };
+$("resetCampaignBtn").onclick=async()=>{
+  if(!confirm("Reset every recipient in the target group back to pending? They will be emailed again on the next campaign."))return;
+  const r=await api("/api/reset_campaign","POST");
+  r.ok?toast(`Reset ${r.reset} recipient(s) → pending`):toast(r.error,true);
+  refreshState(); refreshRecipients();
+};
 $("testBtn").onclick=async()=>{
   $("testBtn").disabled=true; $("testBtn").textContent="Sending…";
   const r=await api("/api/test","POST",{to:$("testTo").value});
